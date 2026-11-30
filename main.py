@@ -8,7 +8,7 @@ remcoldigs = []
 remrowdigs = []
 remunitdigs = []
 
-allrules = "ourcs"
+allrules = "ourcnps"
 
 
 def printhelp():
@@ -37,10 +37,12 @@ def printrules():
     print("r(x,y)       Only possible place for y in x's row")
     print("c(x,y)       Only possible place for y in x's column")
     # For example cells [2, 3], [2, 3] means no other 2 or 3 in group,
-    # and cells [2, 3], [2, 3, 4] with no 2 or 3 elsewhere means 4 can be removed
     # This also extends to just where n cells have non-zero subset of the same n digits, 
     # for example [2, 3], [3, 4], [2, 4] means no other 2, 3, or 4 in group
-    print("p(x1,...,xn) These cells all have the same n possible digits")
+    # t is r if group is a row, c if column, and u if unit
+    print("n(t,x1,...,xn) These cells all have only the same n possible digits")
+    # For example cells [2, 3], [2, 3, 4] with no 2 or 3 elsewhere means 4 can be removed
+    print("p(x1,...,xn) These cells must all have the same set of digits")
     # For example a block with [2, 3], [1, 2, 4] on same row, means no other 2 in the row,
     # assuming the block has no other cell with 2
     print("l(x1,x2,x3?) These cells in same block have a digit which blocks a row or column")
@@ -120,6 +122,45 @@ def getcellcol(cell: int):
 def getcellunit(cell: int):
     return ((cell%9)//3) + 3*((cell//9)//3)
 
+def getcellgroups(cell: int):
+    return [getrowcells(getcellrow(cell)), getcolcells(getcellcol(cell)), getunitcells(getcellunit(cell))]
+
+def getallgroups():
+    res = []
+    for r in range(9):
+        res.append(getrowcells(r))
+    for c in range(9):
+        res.append(getcolcells(c))
+    for u in range(9):
+        res.append(getunitcells(u))
+
+    return res
+
+def getgrouptype(group: list):   # Returns "r", "c", or "u"
+    col = -1
+    row = -1
+    for cell in group:
+        cellcol = getcellcol(cell)
+        cellrow = getcellrow(cell)
+
+        if col == -1 or col == cellcol:
+            col = cellcol
+        else:
+            col = -2
+
+        if row == -1 or row == cellrow:
+            row = cellrow
+        else:
+            row = -2
+
+    if col == -2 and row == -2:
+        return "u"
+    elif col == -2:
+        return "r"
+    else:
+        return "c"
+
+
 def getrowcells(row: int):
     return [row*9 + c for c in range(9)]
 
@@ -150,6 +191,89 @@ def findpossibledigincells(cells, dig: str):
             return i
 
     return -1
+
+def gridcellisset(cell: int):
+    return grid[cell] != "0"
+
+# Generate all n-element subsets of 1-9 (ordered)
+def generatesubsets(n: int):
+    cur = [i for i in range(1, n + 1)]
+    yield cur
+
+    while True:
+
+        incindex = n - 1
+        while cur[incindex] == 9 + incindex - (n - 1):
+            incindex -= 1
+            if incindex == -1:
+                return
+
+        newdig = cur[incindex] + 1
+        for ind in range(incindex, n):
+            if newdig > 9:
+                return
+
+            cur[ind] = newdig
+            newdig += 1
+
+        yield cur
+
+def generatestrsubsets(n: int):
+    cur = ""
+    for i in range(1, n + 1):
+        cur = cur + str(i)
+    yield cur
+
+    while True:
+
+        incindex = n - 1
+        while int(cur[incindex]) == 9 + incindex - (n - 1):
+            incindex -= 1
+            if incindex == -1:
+                return
+
+        newdig = int(cur[incindex]) + 1
+        for ind in range(incindex, n):
+            if newdig > 9:
+                return
+
+            cur = cur[:ind] + str(newdig) + cur[ind+1:]
+            newdig += 1
+
+        yield cur
+
+def isstrsubset(subsetstr: str, wholestr: str):
+    subsetlen = len(subsetstr)
+    subseti = 0
+
+    for i in range(0, len(wholestr)):
+        if wholestr[i] == subsetstr[subseti]:
+            subseti += 1
+
+            if subseti == subsetlen:
+                return True
+
+    return False
+
+def strhaschars(checkstr: str, chars: str):
+    res = ""
+    charslen = len(chars)
+
+    for i in range(charslen):
+        if chars[i] in checkstr:
+            res = res + chars[i]
+
+    return (len(res) != 0, res)
+
+def strlackschars(checkstr: str, chars: str):
+    res = ""
+    charslen = len(chars)
+
+    for i in range(charslen):
+        if chars[i] not in checkstr:
+            res = res + chars[i]
+
+    return (len(res) != 0, res)
 
 # Resets validdigs, remcoldigs, remrowdigs, and remunitdigs
 def resetgridparams():
@@ -237,7 +361,7 @@ def applyrules(rules: str = "*"):
         for i in range(81):
             if grid[i] == "0" and len(validdigs[i]) == 1:
 
-                return (True, f"o({i},{validdigs[i]})", i, validdigs[i])
+                return (True, f"o({i},{validdigs[i]})", [(i, validdigs[i])])
 
     if rules == "*" or "r" in rules:
         # CHECK IF ROW HAS ONLY ONE POSSIBLE PLACE FOR y
@@ -248,7 +372,7 @@ def applyrules(rules: str = "*"):
                 if possiblecounts[rowdig] == 1:
                     celli = findpossibledigincells(getrowcells(r), rowdig)
 
-                    return (True, f"r({celli},{rowdig})", celli, rowdig)
+                    return (True, f"r({celli},{rowdig})", [(celli, rowdig)])
 
     if rules == "*" or "c" in rules:
         # CHECK IF COL HAS ONLY ONE POSSIBLE PLACE FOR y
@@ -259,7 +383,7 @@ def applyrules(rules: str = "*"):
                 if possiblecounts[coldig] == 1:
                     celli = findpossibledigincells(getcolcells(c), coldig)
 
-                    return (True, f"c({celli},{coldig})", celli, coldig)
+                    return (True, f"c({celli},{coldig})", [(celli, coldig)])
             
     if rules == "*" or "u" in rules:
         # CHECK IF UNIT HAS ONLY ONE POSSIBLE PLACE FOR y
@@ -270,12 +394,50 @@ def applyrules(rules: str = "*"):
                 if possiblecounts[unitdig] == 1:
                     celli = findpossibledigincells(getunitcells(u), unitdig)
 
-                    return (True, f"u({celli},{unitdig})", celli, unitdig)
+                    return (True, f"u({celli},{unitdig})", [(celli, unitdig)])
 
+    #Matches if a set of n cells in a group each have a subset of the same n digits
+    #For example [1, 2, 4], [1, 4], and [2, 4] in a unit means no other 1, 2, or 4 in that unit
+    if rules == "*" or "n" in rules:
+        for group in getallgroups():
+
+            for subsetsize in range(2, 9):
+
+                for subset in generatestrsubsets(subsetsize):
+
+                    matchingcellcount = 0
+                    matchingcells = []
+
+                    for cell in group:
+                        if isstrsubset(validdigs[cell], subset):
+                            matchingcellcount += 1
+                            matchingcells.append(cell)
+
+                    if matchingcellcount != subsetsize:
+                        continue
+
+                    changes = []
+
+                    translation = str.maketrans("", "", subset)
+                    matchingi = 0
+                    for cell in group:
+                        if matchingi < subsetsize and cell == matchingcells[matchingi]:
+                            matchingi += 1
+                            continue
+
+                        (has, chars) = strhaschars(validdigs[cell], subset)
+                        if has:
+                            changes.append((cell, validdigs[cell].translate(translation)))
+                        
+                    if len(changes) != 0:
+                        matchingcellstr = ""
+                        for cell in matchingcells:
+                            matchingcellstr = matchingcellstr + "," + str(cell)
+                        return (True, f"n({getgrouptype(group)}{matchingcellstr})", changes)
     
 
     #Returns (success, step, celli, val)
-    return (False, "", 0, 0)
+    return (False, "", [])
 
 def solvegrid(output: bool = False, outputargs = ["", False, False, False, False, "*"]):
     global grid
@@ -290,7 +452,7 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
     resetgridparams()
 
     while not gridsolved():
-        (success, dostep, celli, val) = applyrules(outputargs[5])
+        (success, dostep, changes) = applyrules(outputargs[5])
 
         if not success:
             if outputargs[3]:
@@ -299,9 +461,16 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
 
         steps.append(dostep)
 
-        grid[celli] = val
+        for change in changes:
 
-        updategridparams(celli)
+            if len(change[1]) == 1:
+                grid[change[0]] = change[1]
+
+                updategridparams(change[0])
+
+            else:
+                validdigs[change[0]] = change[1]
+
 
     if output:
         if outputargs[0] == "":
