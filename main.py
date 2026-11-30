@@ -16,6 +16,7 @@ def printhelp():
     print("A  grid is 81 digits, 0 is used for empty cells")
     print("A file consists of lines of grids")
     print("")
+    print("-h --help             Print this message")
     print("--output <file>       Outputs to file")
     print("--steps               Output steps along with solution")
     print("--start               Output starting grid along with solution")
@@ -23,7 +24,15 @@ def printhelp():
     print("--allow <rulestr>     Only allow these rules to be used")
     print("--disallow <rulestr>  Don't allow these rules to be used")
     print("--rules               Print the rules used in --steps")
-    print("-h --help             Print this message")
+    print("--filter <filter>     Filter out certain sudokus")
+    print("")
+    print("A filter is a comma-separated list of expressions")
+    print("For example 'steps<=50' filters out solutions which")
+    print("take more than 50 steps")
+    print("Filters support the following variables:")
+    print("steps                The total amount of steps")
+    print("rules                The amount of unique rules used")
+    print("numx                 The amount of times rule 'x' was used")
 
     return 0
 
@@ -103,6 +112,82 @@ def verifysolution(grid):
         for i in range(9):
             if grouphas[i] != 1:
                 return False
+
+    return True
+
+def filtergrid(filter: str, steps: list):
+    translation = str.maketrans("", "", " \t\n\r")
+    filter = filter.translate(translation)
+
+    if filter == "":
+        return True
+
+    variables = {"steps" : len(steps), "rules" : 0}
+    for rule in allrules:
+        variables["num" + rule] = 0
+    
+    for step in steps:
+        key = "num" + step[0]
+        variables[key] += 1
+        if variables[key] == 1:
+            variables["rules"] += 1
+
+
+    subfilters = filter.split(",")
+
+    for subfilter in subfilters:
+        leftside = ""
+        comparator = ""
+        rightside = ""
+        phase = 0
+
+        for i in range(len(subfilter)):
+            c = subfilter[i]
+
+            if c == ">" or c == "<" or c == "=":
+                if phase == 2:
+                    return True # If invalid filter, default to True
+                phase = 1
+                comparator = comparator + c
+            elif phase == 0:
+                leftside = leftside + c
+            else:
+                rightside = rightside + c
+                phaes = 2
+
+        if leftside == "" or rightside == "":
+            return True
+
+        leftval = 0
+        rightval = 0
+        if variables.get(leftside, None) != None:
+            leftval = variables.get(leftside)
+        elif leftside.isdigit():
+            leftval = int(leftside)
+        else:
+            return True
+        if variables.get(rightside, None) != None:
+            rightval = variables.get(rightside)
+        elif rightside.isdigit():
+            rightval = int(rightside)
+        else:
+            return True
+
+        res = False
+        if comparator == ">=":
+            res = leftval >= rightval
+        elif comparator == "<=":
+            res = leftval <= rightval
+        elif comparator == "==":
+            res = leftval == rightval
+        else:
+            return True
+
+        if res == True:
+            continue
+        else:
+            return False
+
 
     return True
 
@@ -453,7 +538,7 @@ def applyrules(rules: str = "*"):
     #Returns (success, step, celli, val)
     return (False, "", [])
 
-def solvegrid(output: bool = False, outputargs = ["", False, False, False, False, "*"]):
+def solvegrid(output: bool = False, outputargs = ["", False, False, False, False, "*", ""]):
     global grid
     global validdigs
     global remcoldigs
@@ -490,6 +575,9 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
 
         print("ERROR")
         exit(1)
+
+    if not filtergrid(outputargs[6], steps):
+        return grid
 
     if output:
         if outputargs[0] == "":
@@ -534,6 +622,7 @@ def main():
     outputstart = False
     formatboards = False
     allowedrules = allrules
+    solutionfilter = ""
 
     skipnext = False
 
@@ -576,7 +665,14 @@ def main():
             return 0
         elif arg == "--rules":
             printrules()
-            return 0;
+            return 0
+        elif arg == "--filter":
+            if i == len(args):
+                print("Invalid syntax: --filter requires an argument")
+                return 1
+
+            solutionfilter = args[i+1]
+            skipnext = True
         else:
             mainarg = arg.rstrip()
             break
@@ -594,7 +690,7 @@ def main():
                 if not validategrid(False):
                     continue
 
-                solvegrid(True, [outputfile, outputsteps, outputstart, False, formatboards, allowedrules])
+                solvegrid(True, [outputfile, outputsteps, outputstart, False, formatboards, allowedrules, solutionfilter])
 
     else:
         setgrid(mainarg)
@@ -603,7 +699,7 @@ def main():
             print("Invalid filename or grid")
             return 1
 
-        solvegrid(True, [outputfile, outputsteps, outputstart, True, formatboards, allowedrules])
+        solvegrid(True, [outputfile, outputsteps, outputstart, True, formatboards, allowedrules, solutionfilter])
 
 
 
