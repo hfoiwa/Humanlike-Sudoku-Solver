@@ -29,8 +29,6 @@ def printhelp():
 
 def printrules():
     print("Rules are of form rule(args)")
-    print("Gives what value is placed in what index (0-indexed), ")
-    print("and additional information about the rule used")
     print("")
     print("o(x,y)       Only possible digit at x is y")
     print("u(x,y)       Only possible place for y in x's unit")
@@ -89,6 +87,22 @@ def validategrid(printerr: bool = True):
             if printerr:
                 print("Invalid grid: ", grid, "\nGrids must contain only digits")
             return False
+
+    return True
+
+def verifysolution(grid):
+    for group in getallgroups():
+        grouphas = [0,0,0,0,0,0,0,0,0]
+
+        for cell in group:
+            if grid[cell] == "0":
+                return False
+
+            grouphas[int(grid[cell]) - 1] += 1
+
+        for i in range(9):
+            if grouphas[i] != 1:
+                return False
 
     return True
 
@@ -471,6 +485,11 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
             else:
                 validdigs[change[0]] = change[1]
 
+    if not verifysolution(grid):
+        # Something must have gone wrong, the solution is incorrect
+
+        print("ERROR")
+        exit(1)
 
     if output:
         if outputargs[0] == "":
