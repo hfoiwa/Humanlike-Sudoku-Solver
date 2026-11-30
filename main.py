@@ -343,6 +343,8 @@ def generatestrsubsets(n: int):
 
 def isstrsubset(subsetstr: str, wholestr: str):
     subsetlen = len(subsetstr)
+    if subsetlen == 0:
+        return True
     subseti = 0
 
     for i in range(0, len(wholestr)):
@@ -508,7 +510,7 @@ def applyrules(rules: str = "*"):
                     matchingcells = []
 
                     for cell in group:
-                        if isstrsubset(validdigs[cell], subset):
+                        if grid[cell] == "0" and isstrsubset(validdigs[cell], subset):
                             matchingcellcount += 1
                             matchingcells.append(cell)
 
@@ -525,6 +527,57 @@ def applyrules(rules: str = "*"):
                             continue
 
                         (has, chars) = strhaschars(validdigs[cell], subset)
+                        if has:
+                            changes.append((cell, validdigs[cell].translate(translation)))
+                        
+                    if len(changes) != 0:
+                        matchingcellstr = ""
+                        for cell in matchingcells:
+                            matchingcellstr = matchingcellstr + "," + str(cell)
+                        return (True, f"n({getgrouptype(group)}{matchingcellstr})", changes)
+
+    #Matches if a set of n cells in a group together have n digits that aren't present elsewhere
+    #For example [1, 2, 4], [1, 4] in a unit with no 1 or 4 elsewhere, means 2 can be removed
+    if rules == "*" or "p" in rules:
+        for group in getallgroups():
+            digcells = {"1":[],"2":[],"3":[],"4":[],"5":[],"6":[],"7":[],"8":[],"9":[]}
+            for cell in group:
+                if grid[cell] != "0":
+                    continue
+
+                for c in validdigs[cell]:
+                    digcells[c].append(cell)
+            
+
+            for subsetsize in range(2, 9):
+
+                for subset in generatestrsubsets(subsetsize):
+
+                    matchingcellcount = 0
+                    matchingcells = []
+                    invaliddig = False
+
+                    for dig in subset:
+                        if len(digcells[dig]) <= 1:
+                            invaliddig = True
+                            break
+                        
+                        for cell in digcells[dig]:
+                            if cell not in matchingcells:
+                                matchingcells.append(cell)
+                                matchingcellcount += 1
+
+                    if matchingcellcount != subsetsize or invaliddig:
+                        continue
+
+                    changes = []
+
+                    nonmatchdigs = "123456789".translate(str.maketrans("", "", subset))
+                    translation = str.maketrans("", "", nonmatchdigs)
+                    
+                    for cell in matchingcells:
+
+                        (has, chars) = strhaschars(validdigs[cell], nonmatchdigs)
                         if has:
                             changes.append((cell, validdigs[cell].translate(translation)))
                         
@@ -699,7 +752,7 @@ def main():
             print("Invalid filename or grid")
             return 1
 
-        solvegrid(True, [outputfile, outputsteps, outputstart, True, formatboards, allowedrules, solutionfilter])
+        solvegrid(True, [outputfile, outputsteps, outputstart, False, formatboards, allowedrules, solutionfilter])
 
 
 
