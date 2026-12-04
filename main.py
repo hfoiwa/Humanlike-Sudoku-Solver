@@ -1,5 +1,6 @@
 import sys
 import os
+from itertools import combinations
 
 
 grid = []
@@ -8,7 +9,7 @@ remcoldigs = []
 remrowdigs = []
 remunitdigs = []
 
-allrules = "ourcnpls"
+allrules = "ourcnplxyzs"
 
 
 def printhelp():
@@ -30,6 +31,7 @@ def printhelp():
     print("For example 'steps<=50' filters out solutions which")
     print("take more than 50 steps")
     print("Filters support the following variables:")
+    print("startdigs            The amount of starting digits")
     print("steps                The total amount of steps")
     print("rules                The amount of unique rules used")
     print("numx                 The amount of times rule 'x' was used")
@@ -55,13 +57,13 @@ def printrules():
     print("l(d,x1,x2)   These cells in same block have a digit d which blocks a row or column")
     # Four cells parallel both ways have a same possible digit that doesn't appear elsewhere
     # on the rows or columns, so other digits from the columns / rows can then be removed
-    print("x(x1,...,x4) \"X-wing\" technique")
+    print("x(d,t,x1,...,x4) \"X-wing\" technique")
     # One cell with only [x, y], and two cells in the same block, row, or column with only [x, z] and [y, z]
     # (z should be the same), then at all "intersections" (can be multiple in same block as one of the two) of those two cells, z can be removed
-    print("y(x1,x2,x3)  \"Y-wing\" technique")
+    print("y(d,x1,x2,x3)  \"Y-wing\" technique")
     # Like a 3x3 X-wing, nine cells parallel both ways have a same possible digits that doesn't appear
     # elsewhere on the rows or columns, so other digits from the columns / rows can then be removed
-    print("z(x1,...,x9) \"Swordfish\" technique")
+    print("z(d,t,x1,...,x9) \"Swordfish\" technique")
     # Two cells with y are on same row / column (which may have other y), two cells are on the same column / row
     # as cell 1 and 2 respectively, and are not on the same row / column as each other
     # There are also no other y in the column / row of cell 3 and 4 (other than cell 1 or 2)
@@ -115,14 +117,14 @@ def verifysolution(grid):
 
     return True
 
-def filtergrid(filter: str, steps: list):
+def filtergrid(filter: str, steps: list, start: list):
     translation = str.maketrans("", "", " \t\n\r")
     filter = filter.translate(translation)
 
     if filter == "":
         return True
 
-    variables = {"steps" : len(steps), "rules" : 0}
+    variables = {"startdigs" : 0, "steps" : len(steps), "rules" : 0}
     for rule in allrules:
         variables["num" + rule] = 0
     
@@ -131,6 +133,10 @@ def filtergrid(filter: str, steps: list):
         variables[key] += 1
         if variables[key] == 1:
             variables["rules"] += 1
+
+    for startdig in start:
+        if startdig != "0":
+            variables["startdigs"] += 1
 
 
     subfilters = filter.split(",")
@@ -153,7 +159,7 @@ def filtergrid(filter: str, steps: list):
                 leftside = leftside + c
             else:
                 rightside = rightside + c
-                phaes = 2
+                phase = 2
 
         if leftside == "" or rightside == "":
             return True
@@ -650,6 +656,186 @@ def applyrules(rules: str = "*"):
                 if len(changes) != 0:
                     return (True, f"l({digint},{cells[0]},{cells[1]})", changes)
 
+    # X-wing: two rows (or columns) each contain a digit in exactly two
+    # matching positions.  The digit can then be removed from the other
+    # cells in the two columns (or rows).
+    if rules == "*" or "x" in rules:
+        for dig in "123456789":
+            # Row-based X-wing
+            row_candidates = []
+            for r in range(9):
+                cells = [cell for cell in getrowcells(r)
+                         if grid[cell] == "0" and dig in validdigs[cell]]
+                if len(cells) == 2:
+                    row_candidates.append((r, cells))
+
+            for first, second in combinations(row_candidates, 2):
+                firstcols = {getcellcol(cell) for cell in first[1]}
+                secondcols = {getcellcol(cell) for cell in second[1]}
+                if firstcols != secondcols:
+                    continue
+
+                changes = []
+                for col in firstcols:
+                    for cell in getcolcells(col):
+                        if getcellrow(cell) in (first[0], second[0]):
+                            continue
+                        if dig in validdigs[cell] and grid[cell] == "0":
+                            changes.append((cell, validdigs[cell].replace(dig, "")))
+
+                if changes:
+                    pattern = first[1] + second[1]
+                    patternstr = ",".join(str(cell) for cell in pattern)
+                    return (True, f"x({dig},r,{patternstr})", changes)
+
+            # Column-based X-wing
+            col_candidates = []
+            for c in range(9):
+                cells = [cell for cell in getcolcells(c)
+                         if grid[cell] == "0" and dig in validdigs[cell]]
+                if len(cells) == 2:
+                    col_candidates.append((c, cells))
+
+            for first, second in combinations(col_candidates, 2):
+                firstrows = {getcellrow(cell) for cell in first[1]}
+                secondrows = {getcellrow(cell) for cell in second[1]}
+                if firstrows != secondrows:
+                    continue
+
+                changes = []
+                for row in firstrows:
+                    for cell in getrowcells(row):
+                        if getcellcol(cell) in (first[0], second[0]):
+                            continue
+                        if dig in validdigs[cell] and grid[cell] == "0":
+                            changes.append((cell, validdigs[cell].replace(dig, "")))
+
+                if changes:
+                    pattern = first[1] + second[1]
+                    patternstr = ",".join(str(cell) for cell in pattern)
+                    return (True, f"x({dig},c,{patternstr})", changes)
+
+    # Y-wing: a two-candidate pivot shares a row, column, or box with
+    # two two-candidate wings.  The wings contain the pivot's digits plus
+    # a common z digit, which can be removed from their common peers.
+    if rules == "*" or "y" in rules:
+        emptycells = [cell for cell in range(81) if grid[cell] == "0"]
+
+        for pivot in emptycells:
+            pivotdigs = validdigs[pivot]
+            if len(pivotdigs) != 2:
+                continue
+
+            pivotgroups = set(getcellgroups(pivot)[0] + getcellgroups(pivot)[1] + getcellgroups(pivot)[2])
+
+            for wing1 in emptycells:
+                if wing1 == pivot or wing1 not in pivotgroups:
+                    continue
+                wing1digs = validdigs[wing1]
+                if len(wing1digs) != 2:
+                    continue
+
+                for wing2 in emptycells:
+                    if wing2 == pivot or wing2 == wing1 or wing2 not in pivotgroups:
+                        continue
+                    wing2digs = validdigs[wing2]
+                    if len(wing2digs) != 2:
+                        continue
+
+                    # Find z and separate the pivot digits: pivot = {x,y},
+                    # wing1 = {x,z}, wing2 = {y,z}.
+                    common = set(wing1digs) & set(wing2digs)
+                    for z in common:
+                        x_options = set(pivotdigs) & set(wing1digs)
+                        y_options = set(pivotdigs) & set(wing2digs)
+                        for x in x_options:
+                            y = next((dig for dig in y_options if dig != x), None)
+                            if y is None:
+                                continue
+                            if pivotdigs != "".join(sorted((x, y))):
+                                continue
+                            if set(wing1digs) != set((x, z)):
+                                continue
+                            if set(wing2digs) != set((y, z)):
+                                continue
+
+                            # The two wings must see each other.
+                            wing1groups = set(getcellgroups(wing1)[0] + getcellgroups(wing1)[1] + getcellgroups(wing1)[2])
+                            wing2groups = set(getcellgroups(wing2)[0] + getcellgroups(wing2)[1] + getcellgroups(wing2)[2])
+                            if wing1 not in wing2groups or wing2 not in wing1groups:
+                                continue
+
+                            changes = []
+                            for cell in wing1groups & wing2groups:
+                                if cell in (wing1, wing2) or grid[cell] != "0":
+                                    continue
+                                if z in validdigs[cell]:
+                                    changes.append((cell, validdigs[cell].replace(z, "")))
+
+                            if changes:
+                                return (True, f"y({z},{pivot},{wing1},{wing2})", changes)
+
+    # Swordfish: three rows (or columns) contain a digit in a union of
+    # exactly three columns (or rows).  Remove the digit from the other
+    # cells in those three columns (or rows).
+    if rules == "*" or "z" in rules:
+        for dig in "123456789":
+            row_candidates = []
+            for r in range(9):
+                cells = [cell for cell in getrowcells(r)
+                         if grid[cell] == "0" and dig in validdigs[cell]]
+                if 2 <= len(cells) <= 3:
+                    row_candidates.append((r, cells))
+
+            for rows in combinations(row_candidates, 3):
+                cols = set()
+                for _, cells in rows:
+                    cols.update(getcellcol(cell) for cell in cells)
+                if len(cols) != 3:
+                    continue
+
+                selectedrows = {row for row, _ in rows}
+                changes = []
+                for col in cols:
+                    for cell in getcolcells(col):
+                        if getcellrow(cell) in selectedrows:
+                            continue
+                        if grid[cell] == "0" and dig in validdigs[cell]:
+                            changes.append((cell, validdigs[cell].replace(dig, "")))
+
+                if changes:
+                    pattern = [r * 9 + c for r in selectedrows for c in cols]
+                    patternstr = ",".join(str(cell) for cell in sorted(pattern))
+                    return (True, f"z({dig},r,{patternstr})", changes)
+
+            col_candidates = []
+            for c in range(9):
+                cells = [cell for cell in getcolcells(c)
+                         if grid[cell] == "0" and dig in validdigs[cell]]
+                if 2 <= len(cells) <= 3:
+                    col_candidates.append((c, cells))
+
+            for cols in combinations(col_candidates, 3):
+                selectedrows = set()
+                for _, cells in cols:
+                    selectedrows.update(getcellrow(cell) for cell in cells)
+                if len(selectedrows) != 3:
+                    continue
+
+                selectedcols = {col for col, _ in cols}
+                changes = []
+                for row in selectedrows:
+                    for cell in getrowcells(row):
+                        if getcellcol(cell) in selectedcols:
+                            continue
+                        if grid[cell] == "0" and dig in validdigs[cell]:
+                            changes.append((cell, validdigs[cell].replace(dig, "")))
+
+                if changes:
+                    pattern = [r * 9 + c for r in selectedrows for c in selectedcols]
+                    patternstr = ",".join(str(cell) for cell in sorted(pattern))
+                    return (True, f"z({dig},c,{patternstr})", changes)
+
 
 
     #Returns (success, step, celli, val)
@@ -693,7 +879,7 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
         print("ERROR")
         exit(1)
 
-    if not filtergrid(outputargs[6], steps):
+    if not filtergrid(outputargs[6], steps, start):
         return grid
 
     if output:
