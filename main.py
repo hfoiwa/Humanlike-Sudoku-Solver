@@ -8,7 +8,7 @@ remcoldigs = []
 remrowdigs = []
 remunitdigs = []
 
-allrules = "ourcnps"
+allrules = "ourcnpls"
 
 
 def printhelp():
@@ -52,7 +52,7 @@ def printrules():
     print("p(x1,...,xn) These cells must all have the same set of digits")
     # For example a block with [2, 3], [1, 2, 4] on same row, means no other 2 in the row,
     # assuming the block has no other cell with 2
-    print("l(x1,x2,x3?) These cells in same block have a digit which blocks a row or column")
+    print("l(d,x1,x2)   These cells in same block have a digit d which blocks a row or column")
     # Four cells parallel both ways have a same possible digit that doesn't appear elsewhere
     # on the rows or columns, so other digits from the columns / rows can then be removed
     print("x(x1,...,x4) \"X-wing\" technique")
@@ -585,8 +585,72 @@ def applyrules(rules: str = "*"):
                         matchingcellstr = ""
                         for cell in matchingcells:
                             matchingcellstr = matchingcellstr + "," + str(cell)
-                        return (True, f"n({getgrouptype(group)}{matchingcellstr})", changes)
-    
+                        return (True, f"p({matchingcellstr[1:]})", changes)
+
+     # For example a block with [2, 3], [1, 2, 4] on same row, means no other 2 in the row,
+    # assuming the block has no other cell with 2
+    if rules == "*" or "l" in rules:
+        units = [getunitcells(i) for i in range(9)]
+
+        for unitcells in units:
+
+            digcells = {"1":[],"2":[],"3":[],"4":[],"5":[],"6":[],"7":[],"8":[],"9":[]}
+            for cell in unitcells:
+                if grid[cell] != "0":
+                    continue
+
+                for c in validdigs[cell]:
+                    digcells[c].append(cell)
+
+            #For every digit, check if all those cells are in a line
+            for digint in range(1, 9+1):
+                cells = digcells[str(digint)]
+
+                cellen = len(cells)
+                if cellen > 3 or cellen <= 1:
+                    continue
+
+                row = getcellrow(cells[0])
+                col = getcellcol(cells[0])
+                for i in range(1, cellen):
+                    if row != getcellrow(cells[i]):
+                        row = -1
+                    if col != getcellcol(cells[i]):
+                        col = -1
+
+                if row == -1 and col == -1:
+                    continue
+
+                changes = []
+
+                unit = getcellunit(cells[0])
+                
+                if row == -1:
+                    # Block the column
+                    for i in range(9):
+                        cell = i * 9 + col
+                        if getcellunit(cell) == unit:
+                            continue
+
+                        (has, chars) = strhaschars(validdigs[cell], str(digint))
+                        if has:
+                            changes.append((cell, validdigs[cell].translate(str.maketrans("", "", str(digint)))))
+
+                else:
+                    # Block the row
+                    for i in range(9):
+                        cell = row * 9 + i
+                        if getcellunit(cell) == unit:
+                            continue
+
+                        (has, chars) = strhaschars(validdigs[cell], str(digint))
+                        if has:
+                            changes.append((cell, validdigs[cell].translate(str.maketrans("", "", str(digint)))))
+                
+                if len(changes) != 0:
+                    return (True, f"l({digint},{cells[0]},{cells[1]})", changes)
+
+
 
     #Returns (success, step, celli, val)
     return (False, "", [])
